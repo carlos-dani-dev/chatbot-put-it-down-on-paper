@@ -110,7 +110,17 @@ def _process_turn(from_number: str, text: str | None, button_id: str | None, mes
         return reply
 
 
-LLM_UNAVAILABLE_TEXT = "😕 Tive um problema pra processar isso agora. Tenta de novo em instantes?"
+# vale pra qualquer falha: LLM fora do ar, erro no processamento ou no envio da resposta
+ERROR_TEXT = "😕 Tive um problema pra processar isso agora. Tenta de novo em instantes?"
+
+
+def _notify_error(to: str) -> None:
+    """Avisa o usuário que algo falhou, pra ele não ficar sem resposta. Se o próprio aviso falhar
+    (ex.: o WhatsApp fora do ar), só registra: não há mais o que fazer."""
+    try:
+        provider.send_message(to, ERROR_TEXT)
+    except Exception:
+        logger.exception(f"[agent] Falha ao avisar {to} do erro")
 
 
 def _process_and_reply(message):
@@ -140,12 +150,12 @@ def _process_and_reply(message):
     except llm_call.LLMUnavailable:
         # os dois modelos falharam: a mensagem foi desfeita, mas o usuário não fica sem resposta
         logger.exception(f"[agent] LLM indisponível (principal e reserva) para {message.from_number}")
-        try:
-            provider.send_message(message.from_number, LLM_UNAVAILABLE_TEXT)
-        except Exception:
-            logger.exception(f"[agent] Falha ao avisar {message.from_number} da LLM indisponível")
+        _notify_error(message.from_number)
     except Exception:
+        # se a falha foi no processamento, a mensagem foi desfeita e dá pra mandar de novo; se foi no
+        # envio, o estado já mudou e a resposta se perdeu — nos dois casos é melhor avisar que calar
         logger.exception(f"[agent] Falha ao processar/enviar a resposta para {message.from_number}")
+        _notify_error(message.from_number)
 
 
 from fastapi.responses import JSONResponse
