@@ -1,5 +1,5 @@
-"""O caminho de uma mensagem no app.py (`_process_and_reply`): o usuário nunca fica sem resposta
-quando algo falha, e o que não é texto (reação, áudio, imagem...) é tratado antes dos agentes.
+"""O app.py: o usuário nunca fica sem resposta quando algo falha; o que não é texto (reação, áudio,
+imagem...) é tratado antes dos agentes.
 
 Passa pelo caminho de uma mensagem inteiro — trava do usuário, termos, agente, envio — com o banco
 em memória, o Gemini falso e um WhatsApp falso que só anota o que seria enviado.
@@ -7,6 +7,7 @@ em memória, o Gemini falso e um WhatsApp falso que só anota o que seria enviad
 import asyncio
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -283,3 +284,11 @@ def test_toque_em_botao_continua_chegando_no_agente(banco, whatsapp, gemini):
     app._process_and_reply(IncomingMessage(PHONE, "interactive", text="Começar treino", message_id="wamid.b"))
 
     assert zap.sent[0][0] == "list"  # a lista de treinos, resposta do agente
+
+
+# ---------------------------------------------------------------- documentação automática desligada
+
+@pytest.mark.skipif(app.settings.enable_docs, reason="ENABLE_DOCS=1 no .env desta máquina")
+@pytest.mark.parametrize("rota", ["/docs", "/redoc", "/openapi.json"])
+def test_documentacao_automatica_desligada(rota):
+    assert TestClient(app.app).get(rota).status_code == 404

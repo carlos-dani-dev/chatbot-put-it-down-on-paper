@@ -10,6 +10,10 @@ class Settings:
 
     provider_name: str = os.getenv("PROVIDER", "meta").strip().lower()
 
+    # /docs, /redoc e /openapi.json: desligados por padrão (em produção seriam o mapa das rotas pra
+    # quem quisesse forjar requisições). ENABLE_DOCS=1 no .env da sua máquina liga
+    enable_docs: bool = os.getenv("ENABLE_DOCS", "").strip() == "1"
+
     sentry_dsn: str = os.getenv("SENTRY_DSN", "").strip()
     sentry_environment: str = os.getenv("SENTRY_ENVIRONMENT", "development").strip()
 
