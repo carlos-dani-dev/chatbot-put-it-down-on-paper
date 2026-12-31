@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import time
 import requests
 
@@ -25,14 +27,25 @@ class MetaProvider:
             access_token: str,
             phone_number_id: str,
             verify_token: str,
-            attempts: int = DEFAULT_ATTEMPTS
+            attempts: int = DEFAULT_ATTEMPTS,
+            app_secret: str = "",
     ):
         self.access_token = access_token
         self.phone_number_id = phone_number_id
         self.verify_token = verify_token
         self.attempts = attempts
+        self.app_secret = app_secret
 
         self.base_url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{phone_number_id}/messages"
+
+    def verify_signature(self, body: bytes, header: str | None) -> bool:
+        """Confere o X-Hub-Signature-256 ("sha256=<hex>"): HMAC-SHA256 do corpo BRUTO com a chave
+        secreta do app. Sem isso, qualquer um que conheça a URL manda mensagens em nome de qualquer
+        número. Sem chave configurada, recusa tudo: melhor o bot parar do que aceitar forjado."""
+        if not self.app_secret or not header or not header.startswith("sha256="):
+            return False
+        expected = hmac.new(self.app_secret.encode(), body, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, header.removeprefix("sha256="))
 
     async def parse_incoming(self, raw_data: Dict[str, Any]):
         try:

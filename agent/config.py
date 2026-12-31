@@ -20,6 +20,9 @@ class Settings:
     meta_access_token: str = os.getenv("META_ACCESS_TOKEN", "")
     meta_phone_number_id: str = os.getenv("META_PHONE_NUMBER_ID", "")
     meta_verify_token: str = os.getenv("META_VERIFY_TOKEN", "meu_token_de_verificacao")
+    # "Chave secreta do aplicativo" (painel da Meta > Configurações do app > Básico). A Meta assina cada
+    # webhook com ela; sem ela configurada, o bot recusa todas as mensagens (ver MetaProvider.verify_signature)
+    meta_app_secret: str = os.getenv("META_APP_SECRET", "").strip()
 
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     # modelo principal e o reserva, usado quando o principal falha (ver agent/llm_call.py). Nome que
@@ -53,6 +56,7 @@ def get_provider():
             access_token=settings.meta_access_token,
             phone_number_id=settings.meta_phone_number_id,
             verify_token=settings.meta_verify_token,
+            app_secret=settings.meta_app_secret,
         )
 
 

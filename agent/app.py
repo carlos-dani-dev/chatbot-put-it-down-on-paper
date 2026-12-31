@@ -4,6 +4,7 @@ cada estado do chatbot é tratado por um agente de tool-calling (ver `agent/agen
 Rodar com:
     poetry run uvicorn agent.app:app --port 8001
 """
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -42,6 +43,8 @@ templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "tem
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 logger = logging.getLogger("agent-app")
 provider = get_provider()
+if not settings.meta_app_secret:
+    logger.error("[agent] META_APP_SECRET não configurado: todas as mensagens do WhatsApp serão recusadas")
 
 app = FastAPI(
     title="Chatbot (agent, tool-calling)",
@@ -61,13 +64,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-async def _read_body(request: Request):
-    content_type = request.headers.get("content-type", "")
-    if "application/json" in content_type:
-        return await request.json()
-    return dict(await request.form())
 
 
 def _process(from_number: str, text: str | None, button_id: str | None = None, message_id: str | None = None):
@@ -211,8 +207,15 @@ async def verify_webhook(request: Request):
 
 @app.post("/webhook/whatsapp")
 async def receive_wap_message(request: Request, background: BackgroundTasks):
+    # a assinatura vale pros bytes exatos que a Meta mandou: confere antes de interpretar o JSON
+    # (interpretar e serializar de novo mudaria os bytes, ex.: acentos que ela manda como \u00e9)
+    body = await request.body()
+    if not provider.verify_signature(body, request.headers.get("x-hub-signature-256")):
+        logger.warning("[agent] Webhook do WhatsApp com assinatura inválida ou ausente: recusado")
+        return PlainTextResponse("", status_code=401)
+
     try:
-        raw_data = await _read_body(request)
+        raw_data = json.loads(body)
         message = await provider.parse_incoming(raw_data)
     except Exception:
         logger.exception("[agent] Falha ao interpretar o payload recebido")

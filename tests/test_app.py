@@ -1,10 +1,13 @@
-"""O app.py: o usuário nunca fica sem resposta quando algo falha; o que não é texto (reação, áudio,
-imagem...) é tratado antes dos agentes.
+"""O app.py: só aceita webhook assinado pela Meta; o usuário nunca fica sem resposta quando algo
+falha; o que não é texto (reação, áudio, imagem...) é tratado antes dos agentes.
 
 Passa pelo caminho de uma mensagem inteiro — trava do usuário, termos, agente, envio — com o banco
 em memória, o Gemini falso e um WhatsApp falso que só anota o que seria enviado.
 """
 import asyncio
+import hashlib
+import hmac
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -284,6 +287,106 @@ def test_toque_em_botao_continua_chegando_no_agente(banco, whatsapp, gemini):
     app._process_and_reply(IncomingMessage(PHONE, "interactive", text="Começar treino", message_id="wamid.b"))
 
     assert zap.sent[0][0] == "list"  # a lista de treinos, resposta do agente
+
+
+# ---------------------------------------------------------------- webhook: só com a assinatura da Meta
+
+SEGREDO = "segredo-de-teste-do-app"
+
+
+class WhatsAppAssinado(MetaProvider):
+    """O provider de verdade (confere a assinatura e interpreta o JSON), só com os envios anotados."""
+
+    def __init__(self, app_secret=SEGREDO):
+        super().__init__("token", "phone-id", "verify", app_secret=app_secret)
+        self.sent: list[str] = []
+
+    def mark_as_read_with_typing(self, message_id): pass
+    def send_message(self, to, text): self.sent.append(text)
+    def send_interactive_buttons(self, to, text, buttons): self.sent.append(text)
+    def send_interactive_list(self, to, text, label, rows): self.sent.append(text)
+    def send_cta_url_button(self, to, text, button_text, url): self.sent.append(text)
+
+
+def corpo(texto="oi", telefone=PHONE) -> bytes:
+    """O JSON como a Meta manda: acentos escapados (\\u00e9), que é o que ela assina."""
+    msg = {"from": telefone, "id": "wamid.w1", "type": "text", "text": {"body": texto}}
+    return json.dumps({"entry": [{"changes": [{"value": {"messages": [msg]}}]}]}).encode()
+
+
+def assinatura(body: bytes, segredo: str = SEGREDO) -> str:
+    return "sha256=" + hmac.new(segredo.encode(), body, hashlib.sha256).hexdigest()
+
+
+def postar(body: bytes, header: str | None):
+    headers = {"content-type": "application/json"}
+    if header is not None:
+        headers["x-hub-signature-256"] = header
+    return TestClient(app.app).post("/webhook/whatsapp", content=body, headers=headers)
+
+
+@pytest.fixture
+def meta(monkeypatch):
+    def _install(**kwargs) -> WhatsAppAssinado:
+        fake = WhatsAppAssinado(**kwargs)
+        monkeypatch.setattr(app, "provider", fake)
+        return fake
+    return _install
+
+
+def test_webhook_assinado_e_processado(banco, meta, gemini):
+    criar_usuario(banco)
+    zap = meta()
+    gemini.script(gemini.text("Oi! Bora treinar?"))
+    body = corpo("oi, tudo bem? é sério")
+
+    r = postar(body, assinatura(body))
+
+    assert r.status_code == 200
+    assert zap.sent == ["Oi! Bora treinar?"]
+
+
+@pytest.mark.parametrize("header", [
+    None,                                    # sem assinatura: o ataque da prova de conceito
+    "sha256=" + "0" * 64,                    # assinatura inventada
+    assinatura(corpo("oi"), "outro-segredo"),  # assinada com outra chave
+    "sha1=abc",                              # formato antigo
+])
+def test_webhook_sem_assinatura_valida_e_recusado_sem_tocar_no_banco(banco, meta, header):
+    zap = meta()
+
+    r = postar(corpo("oi"), header)
+
+    assert r.status_code == 401
+    assert zap.sent == [] and situacao(banco) == (None, [])  # o usuário nem foi criado
+
+
+def test_webhook_com_corpo_alterado_depois_de_assinado_e_recusado(banco, meta):
+    meta()
+    assinado = corpo("oi")
+
+    r = postar(corpo("exclui meu plano"), assinatura(assinado))
+
+    assert r.status_code == 401
+
+
+def test_webhook_aceite_dos_termos_forjado_nao_passa(banco, meta):
+    """A prova de conceito da auditoria: o botão de aceite em nome de outra pessoa, sem assinatura."""
+    meta()
+    msg = {"from": PHONE, "id": "wamid.f", "type": "interactive",
+           "interactive": {"type": "button_reply", "button_reply": {"id": terms.ACCEPT_BUTTON, "title": "x"}}}
+    body = json.dumps({"entry": [{"changes": [{"value": {"messages": [msg]}}]}]}).encode()
+
+    assert postar(body, None).status_code == 401
+    assert situacao(banco) == (None, [])
+
+
+def test_sem_segredo_configurado_recusa_tudo(banco, meta):
+    """Sem META_APP_SECRET o bot para, em vez de voltar a aceitar qualquer requisição."""
+    meta(app_secret="")
+    body = corpo("oi")
+
+    assert postar(body, assinatura(body, "")).status_code == 401
 
 
 # ---------------------------------------------------------------- documentação automática desligada
