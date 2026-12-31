@@ -3,11 +3,15 @@ página montada com as duas abas.
 
 O template é renderizado direto pelo Jinja, sem subir o app (importar agent.app liga o Sentry).
 """
+import re
 from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
 
 from fastapi.templating import Jinja2Templates
 
-from agent.dashboard import build_dashboard_context
+from agent.dashboard import build_dashboard_context, mask_phone
 
 templates = Jinja2Templates(directory="agent/templates")
 
@@ -125,3 +129,45 @@ def test_so_com_plano_compartilha_so_a_ficha(db, user, make_plan):
     make_plan("Peito", [("Supino reto", 4)])
 
     assert botoes_de_compartilhar(render(build_dashboard_context(db, user))) == ["ficha"]
+
+
+# ---------------------------------------------------------------- privacidade da página
+
+@pytest.mark.parametrize("telefone, esperado", [
+    ("5586999990001", "(86) 9••••-0001"),   # celular (9 dígitos)
+    ("558632210001", "(86) ••••-0001"),     # fixo (8 dígitos)
+    ("14155550123", "••••0123"),            # fora do Brasil: só o final
+    ("", "••••"),
+    (None, "••••"),
+])
+def test_telefone_aparece_mascarado(telefone, esperado):
+    assert mask_phone(telefone) == esperado
+
+
+def test_pagina_nao_mostra_o_telefone_inteiro(db, user, make_plan, start_workout, log):
+    log(start_workout(make_plan()), "Agachamento livre", (60, 10))
+
+    html = render(build_dashboard_context(db, user))
+
+    assert user.phone_number not in html
+    assert mask_phone(user.phone_number) in html
+
+
+@pytest.mark.parametrize("com_treino", [False, True])
+def test_pagina_nao_carrega_nada_de_outro_site(db, user, make_plan, start_workout, log, com_treino):
+    """Script, fonte ou CSS de fora roda/carrega na página que tem os dados da pessoa (e o site de
+    fora recebe o IP dela). Só são permitidos links pro próprio site, que não carregam nada sozinhos."""
+    if com_treino:
+        log(start_workout(make_plan()), "Agachamento livre", (60, 10))
+
+    html = render(build_dashboard_context(db, user))
+
+    externos = {u for u in re.findall(r"https?://[^\s\"'<>)]+", html) if not u.startswith("https://arnaldogymai.com")}
+    assert externos == set()
+
+
+@pytest.mark.parametrize("arquivo", ["html2canvas.min.js", "jspdf.umd.min.js", "fonts/inter-latin.woff2",
+                                     "fonts/Inter-OFL.txt", "chart.umd.min.js"])
+def test_arquivos_servidos_localmente_existem(arquivo):
+    """O template aponta pra /static/...: o arquivo precisa estar no repositório."""
+    assert (Path("agent/static") / arquivo).stat().st_size > 0

@@ -4,6 +4,7 @@ leitura, sem LLM nenhuma no meio: tudo vem direto de consultas no banco.
 Sessões de planos excluídos (archived_at preenchido) ficam de fora de tudo,
 junto com as séries delas; treino livre (sem plano) continua aparecendo.
 """
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
@@ -25,6 +26,16 @@ def _local(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(LOCAL_TZ)
+
+
+def mask_phone(phone: str | None) -> str:
+    """5586999990001 -> "(86) 9••••-0001". A página não mostra o número inteiro: quem recebe o link
+    encaminhado vê o histórico por 15 min, mas não o telefone. O final basta pra pessoa se reconhecer."""
+    digits = re.sub(r"\D", "", phone or "")
+    if digits.startswith("55") and len(digits) in (12, 13):  # Brasil: 55 + DDD + 8 ou 9 dígitos
+        ddd, number = digits[2:4], digits[4:]
+        return f"({ddd}) {'9' if len(number) == 9 else ''}••••-{number[-4:]}"
+    return f"••••{digits[-4:]}" if len(digits) >= 4 else "••••"
 
 
 def _format_kg(value: float) -> str:
@@ -108,7 +119,8 @@ def build_dashboard_context(db: Any, user: User) -> dict:
     ).all()  # ordem cronológica: do mais antigo pro mais recente
 
     if not sessions:
-        return {"user": user, "member_since": member_since, "has_data": False, "ficha": ficha}
+        return {"user": user, "phone_label": mask_phone(user.phone_number), "member_since": member_since,
+                "has_data": False, "ficha": ficha}
 
     sets_by_session: dict[int, list[WorkoutSet]] = {
         ws.id: db.scalars(
@@ -276,6 +288,7 @@ def build_dashboard_context(db: Any, user: User) -> dict:
 
     return {
         "user": user,
+        "phone_label": mask_phone(user.phone_number),
         "member_since": member_since,
         "has_data": True,
         "ficha": ficha,

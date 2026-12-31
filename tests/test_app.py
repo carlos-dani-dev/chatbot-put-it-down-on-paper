@@ -1,6 +1,6 @@
 """O app.py: só aceita webhook assinado pela Meta; o usuário nunca fica sem resposta quando algo
 falha; o que não é texto (reação, áudio, imagem...) é tratado antes dos agentes; nada de telefone
-nem texto nos logs.
+nem texto nos logs; e a página de resultados sai com cabeçalhos que não deixam guardá-la nem embuti-la.
 
 Passa pelo caminho de uma mensagem inteiro — trava do usuário, termos, agente, envio — com o banco
 em memória, o Gemini falso e um WhatsApp falso que só anota o que seria enviado.
@@ -28,6 +28,7 @@ from agent.observability import pseudonym  # noqa: E402
 from agent.providers.meta import MetaProvider  # noqa: E402
 from agent.repos import plan_repo, session_repo  # noqa: E402
 from agent.schemas.meta_schema import IncomingMessage  # noqa: E402
+from agent.signing import sign_result_link  # noqa: E402
 from agent.tools import session as session_tools  # noqa: E402
 
 PHONE = "5586999990001"
@@ -424,3 +425,27 @@ def test_log_de_quem_ainda_nao_aceitou_tambem_nao_tem_o_texto(banco, meta, caplo
 @pytest.mark.parametrize("rota", ["/docs", "/redoc", "/openapi.json"])
 def test_documentacao_automatica_desligada(rota):
     assert TestClient(app.app).get(rota).status_code == 404
+
+
+# ---------------------------------------------------------------- página de resultados
+
+def test_pagina_de_resultados_nao_pode_ser_guardada_nem_embutida(banco):
+    criar_usuario(banco)
+    with banco() as db:
+        user_id = db.scalar(select(User.id).where(User.phone_number == PHONE))
+    link = sign_result_link(user_id)
+
+    r = TestClient(app.app).get("/webhook/dashboard", params=link)
+
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert PHONE not in r.text and "(86) 9••••-0001" in r.text
+
+
+@pytest.mark.parametrize("params", [{"user_id": "1", "exp": "1", "sig": "x"}, {}])
+def test_link_invalido_tambem_sai_sem_cache(banco, params):
+    r = TestClient(app.app).get("/webhook/dashboard", params=params)
+
+    assert r.status_code == 403 and r.headers["cache-control"] == "no-store"

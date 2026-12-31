@@ -291,6 +291,15 @@ async def pix_webhook(request: Request, background: BackgroundTasks):
     return PlainTextResponse("", status_code=200)
 
 
+# a página traz o histórico de treinos de uma pessoa, e a URL carrega a assinatura que a abre
+RESULTS_PAGE_HEADERS = {
+    "Cache-Control": "no-store",       # nenhum cache (navegador, Cloudflare, proxy) guarda a página
+    "Referrer-Policy": "no-referrer",  # a URL assinada não vai junto quando a página chama outro site
+    "X-Robots-Tag": "noindex",
+    "X-Frame-Options": "DENY",         # nenhum outro site embute a página
+}
+
+
 @app.get("/webhook/dashboard")
 async def show_results_page(request: Request):
     user_id = request.query_params.get("user_id")
@@ -298,13 +307,13 @@ async def show_results_page(request: Request):
     sig = request.query_params.get("sig")
 
     if not verify_result_link(user_id, exp, sig):
-        return HTMLResponse("<h1>Link inválido ou expirado</h1>", status_code=403)
+        return HTMLResponse("<h1>Link inválido ou expirado</h1>", status_code=403, headers=RESULTS_PAGE_HEADERS)
 
     with SessionLocal() as db:
         user = db.get(User, int(user_id))
         if user is None:
-            return HTMLResponse("<h1>Usuário não encontrado</h1>", status_code=404)
+            return HTMLResponse("<h1>Usuário não encontrado</h1>", status_code=404, headers=RESULTS_PAGE_HEADERS)
 
         context = build_dashboard_context(db, user)
 
-    return templates.TemplateResponse(request, "dashboard.html", context)
+    return templates.TemplateResponse(request, "dashboard.html", context, headers=RESULTS_PAGE_HEADERS)
