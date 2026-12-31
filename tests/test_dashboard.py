@@ -5,11 +5,9 @@ O template é renderizado direto pelo Jinja, sem subir o app (importar agent.app
 """
 from datetime import datetime, timezone
 
-import pytest
 from fastapi.templating import Jinja2Templates
 
 from agent.dashboard import build_dashboard_context
-from agent.models import Exercise
 
 templates = Jinja2Templates(directory="agent/templates")
 
@@ -18,32 +16,21 @@ def render(context: dict) -> str:
     return templates.get_template("dashboard.html").render(**context)
 
 
-@pytest.fixture
-def com_grupos(db):
-    """Dá músculo aos exercícios criados pelo make_plan (ele cria sem)."""
-    def _set(**grupos):
-        for ex in db.query(Exercise).filter(Exercise.name.in_(grupos)).all():
-            ex.muscle_group = grupos[ex.name]
-        db.flush()
-    return _set
-
-
 # ---------------------------------------------------------------- ficha
 
-def test_ficha_lista_os_planos_com_os_exercicios_na_ordem(db, user, make_plan, com_grupos):
+def test_ficha_lista_os_planos_com_os_exercicios_na_ordem(db, user, make_plan):
     make_plan("Peito", [("Supino reto", 4), ("Crucifixo", 3)])
     make_plan("Perna", [("Agachamento livre", 5)])
-    com_grupos(**{"Supino reto": "Peitoral"})
 
     ficha = build_dashboard_context(db, user)["ficha"]
 
     assert ficha == [
         {"name": "Peito", "total_sets": 7, "exercises": [
-            {"name": "Supino reto", "muscle_group": "Peitoral", "target_sets": 4},
-            {"name": "Crucifixo", "muscle_group": None, "target_sets": 3},
+            {"name": "Supino reto", "target_sets": 4},
+            {"name": "Crucifixo", "target_sets": 3},
         ]},
         {"name": "Perna", "total_sets": 5, "exercises": [
-            {"name": "Agachamento livre", "muscle_group": None, "target_sets": 5},
+            {"name": "Agachamento livre", "target_sets": 5},
         ]},
     ]
 

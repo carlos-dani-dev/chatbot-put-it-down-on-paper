@@ -68,28 +68,14 @@ class ChatMessage(Base):
 
 
 # --------------------------------------------------------------------------
-# Catálogo de exercícios
+# Exercícios: liga os itens dos planos às séries registradas pelo nome
 # --------------------------------------------------------------------------
 class Exercise(Base):
     __tablename__ = "exercises"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
-    muscle_group: Mapped[str | None] = mapped_column(String)  # músculo principal
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
-
-    aliases: Mapped[list["ExerciseAlias"]] = relationship("ExerciseAlias", back_populates="exercise", cascade="all, delete-orphan", passive_deletes=True)
-
-
-class ExerciseAlias(Base):
-    __tablename__ = "exercise_aliases"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    exercise_id: Mapped[int] = mapped_column(Integer, ForeignKey("exercises.id", ondelete="CASCADE"), nullable=False)
-    user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id"))  # NULL = global
-    alias: Mapped[str] = mapped_column(String, nullable=False)
-
-    exercise: Mapped["Exercise"] = relationship("Exercise", back_populates="aliases")
 
 
 # --------------------------------------------------------------------------

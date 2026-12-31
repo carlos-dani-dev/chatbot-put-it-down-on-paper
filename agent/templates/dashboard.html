@@ -272,7 +272,6 @@
   .ficha-ex .pos { width: 28px; height: 28px; min-width: 28px; border-radius: 50%; border: var(--border); color: var(--color-text-muted); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
   .ficha-ex .info { flex: 1; min-width: 0; }
   .ficha-ex .name { font-size: 15px; font-weight: 700; }
-  .ficha-ex .group { font-size: 12px; color: var(--color-text-muted); margin-top: 2px; }
   .ficha-ex .sets { flex: none; font-size: 13px; color: var(--color-text-muted); white-space: nowrap; }
   .ficha-ex .sets strong { font-size: 16px; font-weight: 800; }
 
@@ -541,7 +540,6 @@
       <span class="pos">{{ loop.index }}</span>
       <div class="info">
         <div class="name">{{ ex.name }}</div>
-        {% if ex.muscle_group %}<div class="group">{{ ex.muscle_group }}</div>{% endif %}
       </div>
       <span class="sets"><strong>{{ ex.target_sets }}</strong> {{ "série" if ex.target_sets == 1 else "séries" }}</span>
     </div>

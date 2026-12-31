@@ -82,7 +82,7 @@ def _ficha(db: Any, user: User) -> list[dict]:
             "name": plan.name,
             "total_sets": sum(pe.target_sets for pe in plan.exercises),
             "exercises": [
-                {"name": pe.exercise.name, "muscle_group": pe.exercise.muscle_group, "target_sets": pe.target_sets}
+                {"name": pe.exercise.name, "target_sets": pe.target_sets}
                 for pe in plan.exercises
             ],
         }
