@@ -1,8 +1,11 @@
-"""O usuário nunca fica sem resposta quando algo falha (agent/app.py, `_process_and_reply`).
+"""O caminho de uma mensagem no app.py (`_process_and_reply`): o usuário nunca fica sem resposta
+quando algo falha, e o que não é texto (reação, áudio, imagem...) é tratado antes dos agentes.
 
 Passa pelo caminho de uma mensagem inteiro — trava do usuário, termos, agente, envio — com o banco
 em memória, o Gemini falso e um WhatsApp falso que só anota o que seria enviado.
 """
+import asyncio
+
 import pytest
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
@@ -15,6 +18,7 @@ agent.config.settings.sentry_dsn = ""
 
 from agent import app, terms  # noqa: E402
 from agent.models import Base, ChatMessage, User  # noqa: E402
+from agent.providers.meta import MetaProvider  # noqa: E402
 from agent.repos import plan_repo, session_repo  # noqa: E402
 from agent.schemas.meta_schema import IncomingMessage  # noqa: E402
 from agent.tools import session as session_tools  # noqa: E402
@@ -27,6 +31,7 @@ class FakeWhatsApp:
 
     def __init__(self, fail_on=()):
         self.sent: list[tuple[str, str]] = []
+        self.read: list[str] = []  # ids marcados como lidos
         self.fail_on = set(fail_on)
 
     def _send(self, kind, text):
@@ -34,7 +39,7 @@ class FakeWhatsApp:
             raise RuntimeError(f"a Meta recusou o envio ({kind})")
         self.sent.append((kind, text))
 
-    def mark_as_read_with_typing(self, _message_id): pass
+    def mark_as_read_with_typing(self, message_id): self.read.append(message_id)
     def send_message(self, to, text): self._send("text", text)
     def send_interactive_buttons(self, to, text, buttons): self._send("buttons", text)
     def send_interactive_list(self, to, text, label, rows): self._send("list", text)
@@ -77,16 +82,32 @@ def criar_usuario(Session, state="idle", com_plano=False, treino_aberto=False) -
         return plan_repo.get_plan_exercises(db, plan.id)[0][1].id
 
 
-def situacao(Session) -> tuple[str, list[str]]:
-    """(estado do usuário, papéis das mensagens gravadas)."""
+def situacao(Session) -> tuple[str | None, list[str]]:
+    """(estado do usuário, papéis das mensagens gravadas). Estado None: o usuário nem foi criado."""
     with Session() as db:
         user = db.scalar(select(User).where(User.phone_number == PHONE))
+        if user is None:
+            return None, []
         roles = [m.role for m in db.scalars(select(ChatMessage).order_by(ChatMessage.id))]
         return user.state, roles
 
 
-def enviar(text=None, tipo="text"):
-    app._process_and_reply(IncomingMessage(PHONE, tipo, text=text, message_id="wamid.1"))
+def enviar(text=None, tipo="text", message_id="wamid.1"):
+    app._process_and_reply(IncomingMessage(PHONE, tipo, text=text, message_id=message_id))
+
+
+@pytest.fixture
+def menus(monkeypatch):
+    """Conta as chamadas à LLM dos menus (idle_menu) — o caminho que uma mensagem vazia fazia."""
+    chamadas = []
+    monkeypatch.setattr("agent.shared._generate", lambda prompt: chamadas.append(prompt) or "menu")
+    return chamadas
+
+
+def recebida(message: dict):
+    """O webhook da Meta com uma mensagem, interpretado pelo provider de verdade."""
+    payload = {"entry": [{"changes": [{"value": {"messages": [{"from": PHONE, "id": "wamid.9", **message}]}}]}]}
+    return asyncio.run(MetaProvider("token", "phone-id", "verify").parse_incoming(payload))
 
 
 # ---------------------------------------------------------------- falha no processamento
@@ -177,3 +198,88 @@ def test_resposta_normal_nao_manda_aviso(banco, whatsapp, gemini):
 
     assert zap.sent == [("text", "Você ainda não tem planos salvos.")]
 
+
+# ---------------------------------------------------------------- reação: ignorada
+
+def test_reacao_e_reconhecida_pelo_provider():
+    msg = recebida({"type": "reaction", "reaction": {"message_id": "wamid.bot", "emoji": "👍"}})
+    assert (msg.message_type, msg.text) == ("reaction", None)
+
+
+def test_reacao_nao_recebe_resposta_nem_chega_no_agente(banco, whatsapp, menus):
+    criar_usuario(banco)
+    zap = whatsapp()
+
+    app._process_and_reply(recebida({"type": "reaction", "reaction": {"message_id": "wamid.bot", "emoji": "👍"}}))
+
+    assert zap.sent == [] and menus == []
+    assert zap.read == []  # o "digitando..." apareceria sem resposta nenhuma depois
+    assert situacao(banco) == ("idle", [])
+
+
+# ---------------------------------------------------------------- áudio, imagem e outros: aviso fixo
+
+@pytest.mark.parametrize("message", [
+    {"type": "audio", "audio": {"id": "m1", "mime_type": "audio/ogg"}},
+    {"type": "image", "image": {"id": "m2", "mime_type": "image/jpeg"}},
+    {"type": "sticker", "sticker": {"id": "m3"}},
+    {"type": "location", "location": {"latitude": -5.09, "longitude": -42.8}},
+])
+def test_o_que_nao_e_texto_recebe_o_aviso_fixo_sem_llm(banco, whatsapp, menus, message):
+    criar_usuario(banco)
+    zap = whatsapp()
+
+    app._process_and_reply(recebida(message))
+
+    assert zap.sent == [("text", app.TEXT_ONLY_TEXT)]
+    assert zap.read == ["wamid.9"]
+    assert menus == []
+    assert situacao(banco) == ("idle", [])  # nada gravado, estado igual
+
+
+def test_audio_no_meio_do_treino_nao_mexe_no_treino(banco, whatsapp):
+    criar_usuario(banco, state="session", com_plano=True, treino_aberto=True)
+    zap = whatsapp()
+
+    enviar(tipo="audio")
+
+    assert zap.sent == [("text", app.TEXT_ONLY_TEXT)]
+    assert situacao(banco) == ("session", [])
+
+
+def test_varias_figurinhas_nao_gastam_llm(banco, whatsapp, menus):
+    """Antes, cada figurinha no menu gerava um menu com a LLM e não contava no limite diário."""
+    criar_usuario(banco)
+    zap = whatsapp()
+
+    for i in range(40):
+        enviar(tipo="unknown", message_id=f"wamid.s{i}")
+
+    assert menus == [] and len(zap.sent) == 40
+
+
+def test_aviso_de_so_texto_falhando_nao_quebra(banco, whatsapp):
+    zap = whatsapp(fail_on={"text"})
+    enviar(tipo="audio")  # não levanta
+    assert zap.sent == []
+
+
+def test_quem_ainda_nao_existe_e_manda_audio_so_recebe_o_aviso(banco, whatsapp):
+    """O usuário nem é criado: as boas-vindas vêm na primeira mensagem de texto."""
+    zap = whatsapp()
+
+    enviar(tipo="audio")
+
+    assert zap.sent == [("text", app.TEXT_ONLY_TEXT)]
+    assert situacao(banco) == (None, [])
+
+
+def test_toque_em_botao_continua_chegando_no_agente(banco, whatsapp, gemini):
+    """interactive (botão/lista) é entendido: segue pro fluxo normal."""
+    criar_usuario(banco, com_plano=True)
+    zap = whatsapp()
+    gemini.script(gemini.call("start_session"))
+
+    app._process_and_reply(IncomingMessage(PHONE, "interactive", text="Começar treino", message_id="wamid.b"))
+
+    assert zap.sent[0][0] == "list"  # a lista de treinos, resposta do agente

@@ -70,7 +70,8 @@ class MetaProvider:
             button_id = reply.get("id")
             text = reply.get("title")
 
-        message_type = msg_type if msg_type in ("text", "audio", "image", "interactive") else "unknown"
+        # "reaction" fica com o próprio tipo: o app.py ignora reações (ver _process_and_reply)
+        message_type = msg_type if msg_type in ("text", "audio", "image", "interactive", "reaction") else "unknown"
 
         return IncomingMessage(
             from_number=from_number,

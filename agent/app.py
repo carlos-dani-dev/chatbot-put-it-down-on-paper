@@ -123,12 +123,33 @@ def _notify_error(to: str) -> None:
         logger.exception(f"[agent] Falha ao avisar {to} do erro")
 
 
+# o que o bot entende: texto digitado e toque em botão/lista. O resto (áudio, imagem, figurinha,
+# localização...) recebe este aviso fixo, sem LLM — antes ia pro agente como mensagem vazia e, no
+# menu, gerava um menu com a LLM a cada figurinha, sem contar no limite diário
+TEXT_ONLY_TEXT = "Por enquanto só entendo mensagens de texto 🙂"
+_UNDERSTOOD_TYPES = ("text", "interactive")
+
+
 def _process_and_reply(message):
+    if message.message_type == "reaction":
+        # um 👍 numa mensagem do bot não pede resposta. Nem marca como lida: o "digitando..." ficaria
+        # aparecendo sem resposta nenhuma depois
+        logger.info(f"[agent] Reação de {message.from_number} ignorada")
+        return
+
     if message.message_id:
         try:
             provider.mark_as_read_with_typing(message.message_id)
         except Exception:
             logger.exception(f"[agent] Falha ao marcar como lida/'digitando' para {message.from_number}")
+
+    if message.message_type not in _UNDERSTOOD_TYPES:
+        logger.info(f"[agent] Mensagem do tipo {message.message_type} de {message.from_number}: aviso de só texto")
+        try:
+            provider.send_message(message.from_number, TEXT_ONLY_TEXT)
+        except Exception:
+            logger.exception(f"[agent] Falha ao mandar o aviso de só texto para {message.from_number}")
+        return
 
     try:
         reply = _process(message.from_number, message.text, message.button_id, message.message_id)
