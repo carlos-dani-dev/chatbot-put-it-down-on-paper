@@ -241,10 +241,10 @@ class LlmCall(Base):
     # SET NULL: apagar um usuário não apaga o histórico de custo
     user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    label: Mapped[str] = mapped_column(String, nullable=False)  # session | idle | session.closing | decider ...
+    label: Mapped[str] = mapped_column(String, nullable=False)  # session | idle | session.closing | planning ...
     model: Mapped[str | None] = mapped_column(String)
     prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False)  # já inclui os tokens de raciocínio (cobrados como saída)
-    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(14, 8))  # só quando a API informa (OpenRouter); o Gemini não
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(14, 8))  # hoje sempre NULL: nem o Gemini nem a OpenAI informam o custo; fica pelo histórico
     # quantos dos prompt_tokens vieram do cache do Gemini (cobrados ~10× mais barato). NULL = antes da coluna existir
     cached_tokens: Mapped[int | None] = mapped_column(Integer)

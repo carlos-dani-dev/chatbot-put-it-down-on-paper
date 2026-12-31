@@ -28,7 +28,6 @@ class Settings:
     openai_base_url: str = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
     # opcional: esforço de raciocínio dos GPT (ex.: "minimal" ou "low", conforme o modelo aceitar)
     openai_reasoning_effort: str = os.getenv("OPENAI_REASONING_EFFORT", "")
-    openrouter_api_key: str = os.getenv("OPENROUTER_API_KEY", "")
 
     db_url: str = os.getenv("SQLALCHEMY_DB_URL")
 
@@ -62,8 +61,3 @@ def get_payment_client():
     from .clients.mercadopago import MercadoPagoClient
 
     return MercadoPagoClient(access_token=settings.mercadopago_access_token)
-
-def get_decider_client():
-    from .clients.decision_model import MercuryDecideClient
-
-    return MercuryDecideClient(api_key=settings.openrouter_api_key)

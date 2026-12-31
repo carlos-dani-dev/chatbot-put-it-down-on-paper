@@ -47,7 +47,7 @@ def _save(phone: str, rows: list[dict]) -> None:
 
 
 def _add(label: str, model: str | None, prompt: int, output: int, total: int, extra: str = "",
-         cost: float | None = None, cached: int | None = None) -> None:
+         cached: int | None = None) -> None:
     turn = _turn.get()
     phone = turn["phone"] if turn else "-"
     logger.info(
@@ -60,7 +60,7 @@ def _add(label: str, model: str | None, prompt: int, output: int, total: int, ex
         turn["output"] += output
         turn["total"] += total
         turn["rows"].append({"label": label, "model": model, "prompt_tokens": prompt,
-                             "output_tokens": output, "cost_usd": cost, "cached_tokens": cached})
+                             "output_tokens": output, "cached_tokens": cached})
 
 
 def record_gemini(label: str, response) -> None:
@@ -77,14 +77,3 @@ def record_gemini(label: str, response) -> None:
     extra = (f" thoughts={thoughts}" if thoughts else "") + (f" cached={cached}" if cached else "")
     _add(label, getattr(response, "model_version", None), prompt, output + thoughts, total, extra, cached=cached)
 
-
-def record_openrouter(label: str, model: str, usage: dict | None) -> None:
-    if not usage:
-        logger.info("llm_usage call=%s model=%s tokens=indisponível", label, model)
-        return
-    prompt = usage.get("prompt_tokens") or 0
-    output = usage.get("completion_tokens") or 0
-    total = usage.get("total_tokens") or (prompt + output)
-    cost = usage.get("cost")
-    extra = f" cost={cost}" if cost is not None else ""
-    _add(label, model, prompt, output, total, extra, cost=cost)

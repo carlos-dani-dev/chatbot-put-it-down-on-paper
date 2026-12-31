@@ -1,7 +1,7 @@
 """Contagem de tokens das chamadas à LLM (agent/llm_usage.py).
 
 Como funciona: `start_turn` abre um acumulador quando chega uma mensagem do usuário; cada chamada
-à LLM (`record_gemini` / `record_openrouter`) loga os próprios tokens e soma no acumulador;
+à LLM (`record_gemini`) loga os próprios tokens e soma no acumulador;
 `end_turn` loga o total da mensagem e grava uma linha por chamada na tabela llm_calls.
 
 O log é lido com o `caplog`, uma fixture do próprio pytest que captura o que foi logado durante o
@@ -11,7 +11,6 @@ memória do teste — nunca no banco do .env.
 import contextvars
 import logging
 import re
-from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -112,39 +111,13 @@ def test_resposta_sem_contagem_nao_quebra_nem_soma(caplog):
     assert linhas(caplog, "TURN") == []  # nenhuma chamada contável -> sem linha de total
 
 
-# ---------------------------------------------------------------- OpenRouter (o "decider")
-
-def test_chamada_do_openrouter_com_custo_informado(caplog):
-    llm_usage.start_turn(PHONE)
-    llm_usage.record_openrouter("decider", "mercury", {"prompt_tokens": 300, "completion_tokens": 40,
-                                                       "total_tokens": 340, "cost": 0.0000412})
-
-    [call] = linhas(caplog, "call")
-    assert (call["call"], call["model"], call["prompt"], call["output"], call["total"]) == ("decider", "mercury", "300", "40", "340")
-    assert call["cost"] == "4.12e-05"
-
-
-def test_openrouter_sem_total_soma_as_partes_e_sem_custo_omite(caplog):
-    llm_usage.start_turn(PHONE)
-    llm_usage.record_openrouter("decider", "mercury", {"prompt_tokens": 300, "completion_tokens": 40})
-
-    [call] = linhas(caplog, "call")
-    assert call["total"] == "340" and "cost" not in call
-
-
-def test_openrouter_sem_uso(caplog):
-    llm_usage.start_turn(PHONE)
-    llm_usage.record_openrouter("decider", "mercury", None)
-    assert "llm_usage call=decider model=mercury tokens=indisponível" in caplog.text
-
-
 # ---------------------------------------------------------------- o total de uma mensagem
 
 def test_total_da_mensagem_soma_todas_as_chamadas(caplog):
     llm_usage.start_turn(PHONE)
     llm_usage.record_gemini("session", gemini_response(prompt=1000, output=30, total=1030))
     llm_usage.record_gemini("session.closing", gemini_response(prompt=1200, output=15, thoughts=5, total=1220))
-    llm_usage.record_openrouter("decider", "mercury", {"prompt_tokens": 300, "completion_tokens": 40, "total_tokens": 340})
+    llm_usage.record_gemini("idle", gemini_response(prompt=300, output=40, total=340))
 
     llm_usage.end_turn()
 
@@ -249,13 +222,12 @@ def test_registrar_uma_serie_custa_uma_chamada_so(caplog, db, user, start_workou
 def test_cada_chamada_vira_uma_linha_ligada_ao_usuario(db, user):
     llm_usage.start_turn(user.phone_number)
     llm_usage.record_gemini("idle", gemini_response(prompt=900, output=12, thoughts=3, total=915))
-    llm_usage.record_openrouter("decider", "mercury", {"prompt_tokens": 300, "completion_tokens": 40,
-                                                       "cost": 0.0000412})
+    llm_usage.record_gemini("session", gemini_response(prompt=300, output=40, total=340))
     llm_usage.end_turn()
 
     assert gravadas(db) == [
         (user.id, "idle", "gemini-flash-lite-latest", 900, 15, None),  # raciocínio somado na saída
-        (user.id, "decider", "mercury", 300, 40, Decimal("0.0000412")),  # só o OpenRouter informa custo
+        (user.id, "session", "gemini-flash-lite-latest", 300, 40, None),
     ]
 
 
