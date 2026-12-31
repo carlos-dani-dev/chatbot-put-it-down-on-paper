@@ -9,6 +9,8 @@ você acha o resto no banco ou no log do servidor.
 - Texto que o usuário escreveu -> só o tamanho ("<34 caracteres>").
 - Respostas do bot, nomes de exercício, cargas e argumentos de ferramenta ficam como estão:
   não são dado pessoal sensível e são o que se usa pra investigar erro do agente.
+- Variáveis locais do traceback não vão (include_local_variables=False): carregam o prompt, o
+  histórico da conversa e o JSON do webhook, que nenhum filtro por nome pegaria por inteiro.
 
 Pra descobrir o pseudônimo de um número (ex.: achar os erros de um usuário no Sentry):
     poetry run python -m agent.observability 5586999990000
@@ -87,6 +89,10 @@ def init_sentry() -> None:
         integrations=[LoggingIntegration(capture_sentry_logs=True)],
         send_default_pii=False,          # sem IP, cookies e headers de quem chama
         max_request_body_size="never",   # o corpo do webhook do WhatsApp traz telefone, texto e nome do perfil
+        # sem os valores das variáveis locais no traceback: o prompt, o histórico da conversa (ctx) e o
+        # JSON do webhook (com o nome do perfil) estão em variáveis com qualquer nome, e um filtro por
+        # nome sempre deixaria a próxima passar. O traceback (arquivo, linha, função) continua
+        include_local_variables=False,
         traces_sample_rate=0.0,          # só erros; desempenho fica de fora (poupa a cota grátis)
         before_send=scrub_event,         # erros
         before_breadcrumb=scrub_event,   # logs anteriores que vão junto com cada erro
