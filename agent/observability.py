@@ -1,8 +1,8 @@
-"""Sentry com filtro de dados pessoais (LGPD).
+"""Sentry e logs do servidor com filtro de dados pessoais (LGPD).
 
-O que vai pro Sentry sai pseudonimizado; os logs do servidor (journalctl) continuam completos.
-Dá pra cruzar os dois: o erro no Sentry traz o user_id e o pseudônimo do telefone, e com eles
-você acha o resto no banco ou no log do servidor.
+O que vai pro Sentry sai pseudonimizado, e os logs do servidor (journalctl) também não guardam o
+telefone nem o texto das mensagens: identificam a pessoa pelo user_id ou pelo pseudônimo do telefone.
+Com eles você acha o resto no banco (a conversa de quem aceitou os termos fica em chat_messages).
 
 - Telefone  -> pseudônimo estável "tel#xxxxxxxx" (HMAC com chave secreta: mesmo número, mesmo
                código; sem a chave, não dá pra reverter testando números).
@@ -17,6 +17,7 @@ Pra descobrir o pseudônimo de um número (ex.: achar os erros de um usuário no
 """
 import hashlib
 import hmac
+import logging
 import re
 import sys
 from typing import Any
@@ -74,6 +75,24 @@ def _scrub(value: Any, key: str | None = None, frame_vars: bool = False) -> Any:
         value = _REPR_TEXT.sub(lambda m: f"{m[1]}{_size(m[3])}", value)
     value = _INCOMING_TEXT.sub(lambda m: f"{m[1]}{_size(m[2])}", value)
     return _hide_phones(value)
+
+
+class HideQueryString(logging.Filter):
+    """Tira a query das URLs no log de acesso do uvicorn ("GET /webhook/dashboard HTTP/1.1" 200).
+
+    A query carrega segredos: a assinatura dos links de resultados (user_id, exp, sig: quem lesse o
+    log abriria a página de qualquer um por 15 min) e o hub.verify_token da verificação da Meta."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        # formato do uvicorn: (cliente, método, caminho com query, versão do HTTP, status)
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+            record.args = (args[0], args[1], args[2].split("?", 1)[0], *args[3:])
+        return True
+
+
+def install_access_log_filter() -> None:
+    logging.getLogger("uvicorn.access").addFilter(HideQueryString())
 
 
 def scrub_event(event: dict, hint: dict | None = None) -> dict:

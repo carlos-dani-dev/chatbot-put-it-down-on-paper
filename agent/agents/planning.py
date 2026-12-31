@@ -124,22 +124,22 @@ def handle(db, user, text, button_id=None):
 
         if not function_calls:
             final_text = _fix_whatsapp_bold((response.text or "").strip() or "🤔 Não consegui entender, pode repetir?")
-            logger.info("agent.planning final_text user=%s text=%r", user.phone_number, final_text)
+            logger.info("agent.planning final_text user=%s text=%r", user.id, final_text)
             return TextReply(final_text), next_state
 
         fc = function_calls[0]
         args = dict(fc.args or {})
-        logger.info("agent.planning tool_call user=%s name=%s args=%s", user.phone_number, fc.name, args)
+        logger.info("agent.planning tool_call user=%s name=%s args=%s", user.id, fc.name, args)
 
         if fc.name == "assinar_pro":
             result = tools_mod.assinar_pro(db, user, ctx)
-            logger.info("agent.planning tool_result user=%s name=%s result=%s", user.phone_number, fc.name,
+            logger.info("agent.planning tool_result user=%s name=%s result=%s", user.id, fc.name,
                         {k: v for k, v in result.items() if k != "qr_code"})
             return billing.pro_charge_reply(result), next_state
 
         if fc.name == "go_to_session":
             result = tools_mod.go_to_session(db, user, ctx)
-            logger.info("agent.planning tool_result user=%s name=%s result=%s", user.phone_number, fc.name, result)
+            logger.info("agent.planning tool_result user=%s name=%s result=%s", user.id, fc.name, result)
             if result.get("ok"):
                 return enter_session_setup(db, user)
             contents.append(candidate.content)
@@ -160,7 +160,7 @@ def handle(db, user, text, button_id=None):
             except (TypeError, ValueError, AttributeError) as exc:
                 result = {"ok": False, "error": f"Argumentos inválidos para {fc.name}: {exc}"}
 
-        logger.info("agent.planning tool_result user=%s name=%s result=%s", user.phone_number, fc.name, result)
+        logger.info("agent.planning tool_result user=%s name=%s result=%s", user.id, fc.name, result)
 
         if isinstance(result, dict) and result.pop("next_state", None) == "idle":
             next_state = "idle"
@@ -169,7 +169,7 @@ def handle(db, user, text, button_id=None):
         # mais de uma ferramenta de uma vez (ex.: "adiciona X e salva"), ela continua pra fazer o resto
         reply = tools_mod.coded_reply(fc.name, result) if len(function_calls) == 1 else None
         if reply is not None:
-            logger.info("agent.planning final_text(código) user=%s text=%r", user.phone_number, reply)
+            logger.info("agent.planning final_text(código) user=%s text=%r", user.id, reply)
             if next_state == "idle":
                 return enter_idle(db, user, TextReply(reply))
             return TextReply(reply), next_state
@@ -183,7 +183,7 @@ def handle(db, user, text, button_id=None):
                 config=types.GenerateContentConfig(system_instruction=_system_prompt(ctx), temperature=_TEMPERATURE),
             )
             final_text = _fix_whatsapp_bold((closing.text or "").strip() or "✅ Pronto!")
-            logger.info("agent.planning final_text(closing) user=%s text=%r", user.phone_number, final_text)
+            logger.info("agent.planning final_text(closing) user=%s text=%r", user.id, final_text)
             return enter_idle(db, user, TextReply(final_text))
 
     return TextReply("🤔 Tive dificuldade pra processar isso, pode tentar de novo?"), next_state

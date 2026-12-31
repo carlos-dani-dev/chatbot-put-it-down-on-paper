@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from .database import SessionLocal
 from .models import LlmCall, User
+from .observability import pseudonym
 
 logger = logging.getLogger("agent.llm_usage")
 
@@ -27,7 +28,7 @@ def end_turn() -> None:
     if turn["calls"]:
         logger.info(
             "llm_usage TURN user=%s calls=%d prompt=%d output=%d total=%d",
-            turn["phone"], turn["calls"], turn["prompt"], turn["output"], turn["total"],
+            pseudonym(turn["phone"]), turn["calls"], turn["prompt"], turn["output"], turn["total"],
         )
         _save(turn["phone"], turn["rows"])
     _turn.set(None)
@@ -49,7 +50,7 @@ def _save(phone: str, rows: list[dict]) -> None:
 def _add(label: str, model: str | None, prompt: int, output: int, total: int, extra: str = "",
          cached: int | None = None) -> None:
     turn = _turn.get()
-    phone = turn["phone"] if turn else "-"
+    phone = pseudonym(turn["phone"]) if turn else "-"
     logger.info(
         "llm_usage call=%s user=%s model=%s prompt=%d output=%d total=%d%s",
         label, phone, model or "-", prompt, output, total, extra,

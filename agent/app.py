@@ -33,9 +33,10 @@ from .signing import verify_result_link
 
 import sentry_sdk
 
-from .observability import init_sentry
+from .observability import init_sentry, install_access_log_filter, pseudonym
 
 init_sentry()  # antes de criar o app; com filtro de dados pessoais (ver agent/observability.py)
+install_access_log_filter()  # o log de acesso do uvicorn sem a query (link assinado, verify_token)
 
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
 
@@ -119,7 +120,7 @@ def _notify_error(to: str) -> None:
     try:
         provider.send_message(to, ERROR_TEXT)
     except Exception:
-        logger.exception(f"[agent] Falha ao avisar {to} do erro")
+        logger.exception(f"[agent] Falha ao avisar {pseudonym(to)} do erro")
 
 
 # o que o bot entende: texto digitado e toque em botão/lista. O resto (áudio, imagem, figurinha,
@@ -133,27 +134,27 @@ def _process_and_reply(message):
     if message.message_type == "reaction":
         # um 👍 numa mensagem do bot não pede resposta. Nem marca como lida: o "digitando..." ficaria
         # aparecendo sem resposta nenhuma depois
-        logger.info(f"[agent] Reação de {message.from_number} ignorada")
+        logger.info(f"[agent] Reação de {pseudonym(message.from_number)} ignorada")
         return
 
     if message.message_id:
         try:
             provider.mark_as_read_with_typing(message.message_id)
         except Exception:
-            logger.exception(f"[agent] Falha ao marcar como lida/'digitando' para {message.from_number}")
+            logger.exception(f"[agent] Falha ao marcar como lida/'digitando' para {pseudonym(message.from_number)}")
 
     if message.message_type not in _UNDERSTOOD_TYPES:
-        logger.info(f"[agent] Mensagem do tipo {message.message_type} de {message.from_number}: aviso de só texto")
+        logger.info(f"[agent] Mensagem do tipo {message.message_type} de {pseudonym(message.from_number)}: aviso de só texto")
         try:
             provider.send_message(message.from_number, TEXT_ONLY_TEXT)
         except Exception:
-            logger.exception(f"[agent] Falha ao mandar o aviso de só texto para {message.from_number}")
+            logger.exception(f"[agent] Falha ao mandar o aviso de só texto para {pseudonym(message.from_number)}")
         return
 
     try:
         reply = _process(message.from_number, message.text, message.button_id, message.message_id)
         if reply is None:
-            logger.info(f"[agent] Sem resposta para {message.from_number} (limite diário, já avisado)")
+            logger.info(f"[agent] Sem resposta para {pseudonym(message.from_number)} (limite diário, já avisado)")
             return
         if isinstance(reply, ButtonsReply):
             provider.send_interactive_buttons(message.from_number, reply.text, reply.buttons)
@@ -166,15 +167,15 @@ def _process_and_reply(message):
                 provider.send_message(message.from_number, text)
         else:
             provider.send_message(message.from_number, reply.text)
-        logger.info(f"[agent] Resposta enviada para {message.from_number}")
+        logger.info(f"[agent] Resposta enviada para {pseudonym(message.from_number)}")
     except llm_call.LLMUnavailable:
         # os dois modelos falharam: a mensagem foi desfeita, mas o usuário não fica sem resposta
-        logger.exception(f"[agent] LLM indisponível (principal e reserva) para {message.from_number}")
+        logger.exception(f"[agent] LLM indisponível (principal e reserva) para {pseudonym(message.from_number)}")
         _notify_error(message.from_number)
     except Exception:
         # se a falha foi no processamento, a mensagem foi desfeita e dá pra mandar de novo; se foi no
         # envio, o estado já mudou e a resposta se perdeu — nos dois casos é melhor avisar que calar
-        logger.exception(f"[agent] Falha ao processar/enviar a resposta para {message.from_number}")
+        logger.exception(f"[agent] Falha ao processar/enviar a resposta para {pseudonym(message.from_number)}")
         _notify_error(message.from_number)
 
 
@@ -226,7 +227,10 @@ async def receive_wap_message(request: Request, background: BackgroundTasks):
         return PlainTextResponse("", status_code=200)
 
     logger.info(
-        f"[agent] Mensagem recebida | de={message.from_number} | tipo={message.message_type} | texto={message.text}"
+        # nem o telefone nem o texto: o log do servidor guarda só o pseudônimo e o tamanho (o conteúdo de quem
+        # aceitou os termos já fica em chat_messages; de quem não aceitou, a Política promete não guardar)
+        f"[agent] Mensagem recebida | de={pseudonym(message.from_number)} | tipo={message.message_type} "
+        f"| texto=<{len(message.text or '')} caracteres>"
     )
 
     background.add_task(_process_and_reply, message)
@@ -243,7 +247,7 @@ def _notify_pro_activated(activated: billing.ProActivated) -> None:
         provider.send_message(activated.phone_number, text)
     except Exception:
         # fora da janela de 24h do WhatsApp a mensagem livre é recusada — o Pro já está ativo mesmo assim
-        logger.exception(f"[agent] Pro ativado, mas falhou o aviso no WhatsApp para {activated.phone_number}")
+        logger.exception(f"[agent] Pro ativado, mas falhou o aviso no WhatsApp para user_id={activated.user_id}")
         return
     with SessionLocal.begin() as db:
         user = db.get(User, activated.user_id)

@@ -81,16 +81,16 @@ def handle(db, user, text, button_id=None):
 
     fc = function_calls[0]
     args = dict(fc.args or {})
-    logger.info("agent.onboarding tool_call user=%s name=%s args=%s", user.phone_number, fc.name, args)
+    logger.info("agent.onboarding tool_call user=%s name=%s args=%s", user.id, fc.name, args)
 
     if fc.name == "decline_start":
         result = tools_mod.decline_start(db, user, ctx)
-        logger.info("agent.onboarding tool_result user=%s name=%s result=%s", user.phone_number, fc.name, result)
+        logger.info("agent.onboarding tool_result user=%s name=%s result=%s", user.id, fc.name, result)
         return enter_idle(db, user, TextReply("🙂 Claro, me avise quando quiser continuar!"))
 
     if fc.name == "confirm_start":
         result = tools_mod.confirm_start(db, user, ctx)
-        logger.info("agent.onboarding tool_result user=%s name=%s result=%s", user.phone_number, fc.name, result)
+        logger.info("agent.onboarding tool_result user=%s name=%s result=%s", user.id, fc.name, result)
         return enter_idle(db, user)
 
     return TextReply("🤔 Não consegui processar isso, pode repetir?"), "onboarding"

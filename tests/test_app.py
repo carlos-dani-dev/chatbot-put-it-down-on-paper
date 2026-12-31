@@ -1,5 +1,6 @@
 """O app.py: só aceita webhook assinado pela Meta; o usuário nunca fica sem resposta quando algo
-falha; o que não é texto (reação, áudio, imagem...) é tratado antes dos agentes.
+falha; o que não é texto (reação, áudio, imagem...) é tratado antes dos agentes; nada de telefone
+nem texto nos logs.
 
 Passa pelo caminho de uma mensagem inteiro — trava do usuário, termos, agente, envio — com o banco
 em memória, o Gemini falso e um WhatsApp falso que só anota o que seria enviado.
@@ -8,6 +9,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,6 +24,7 @@ agent.config.settings.sentry_dsn = ""
 
 from agent import app, terms  # noqa: E402
 from agent.models import Base, ChatMessage, User  # noqa: E402
+from agent.observability import pseudonym  # noqa: E402
 from agent.providers.meta import MetaProvider  # noqa: E402
 from agent.repos import plan_repo, session_repo  # noqa: E402
 from agent.schemas.meta_schema import IncomingMessage  # noqa: E402
@@ -387,6 +390,32 @@ def test_sem_segredo_configurado_recusa_tudo(banco, meta):
     body = corpo("oi")
 
     assert postar(body, assinatura(body, "")).status_code == 401
+
+
+# ---------------------------------------------------------------- logs sem telefone nem texto
+
+def test_log_do_recebimento_nao_tem_telefone_nem_texto(banco, meta, gemini, caplog):
+    criar_usuario(banco)
+    meta()
+    gemini.script(gemini.text("ok"))
+    body = corpo("tenho hérnia de disco")
+    caplog.set_level(logging.INFO)
+
+    postar(body, assinatura(body))
+
+    assert PHONE not in caplog.text and "hérnia" not in caplog.text
+    assert f"de={pseudonym(PHONE)}" in caplog.text and "texto=<21 caracteres>" in caplog.text
+
+
+def test_log_de_quem_ainda_nao_aceitou_tambem_nao_tem_o_texto(banco, meta, caplog):
+    """A Política promete não guardar o conteúdo antes do aceite — o log do servidor incluído."""
+    meta()
+    body = corpo("meu nome é Maria")
+    caplog.set_level(logging.INFO)
+
+    postar(body, assinatura(body))
+
+    assert "Maria" not in caplog.text and PHONE not in caplog.text
 
 
 # ---------------------------------------------------------------- documentação automática desligada

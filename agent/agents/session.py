@@ -156,7 +156,7 @@ def handle(db, user, text, button_id=None):
             final_text = _fix_whatsapp_bold(
                 _compose((response.text or ""), "🤔 Não consegui processar isso, pode repetir?")
             )
-            logger.info("agent.session final_text user=%s text=%r", user.phone_number, final_text)
+            logger.info("agent.session final_text user=%s text=%r", user.id, final_text)
             return TextReply(final_text), next_state
 
         contents.append(candidate.content)
@@ -166,7 +166,7 @@ def handle(db, user, text, button_id=None):
         for fc in function_calls:
             impl = tools_mod.TOOL_IMPLS.get(fc.name)
             args = dict(fc.args or {})
-            logger.info("agent.session tool_call user=%s name=%s args=%s", user.phone_number, fc.name, args)
+            logger.info("agent.session tool_call user=%s name=%s args=%s", user.id, fc.name, args)
 
             if impl is None:
                 result = {"ok": False, "error": f"Ferramenta desconhecida: {fc.name}"}
@@ -178,7 +178,7 @@ def handle(db, user, text, button_id=None):
                 except (TypeError, ValueError, AttributeError) as exc:
                     result = {"ok": False, "error": f"Argumentos inválidos para {fc.name}: {exc}"}
 
-            logger.info("agent.session tool_result user=%s name=%s result=%s", user.phone_number, fc.name, result)
+            logger.info("agent.session tool_result user=%s name=%s result=%s", user.id, fc.name, result)
 
             if fc.name == "log_sets" and isinstance(result, dict) and result.get("ok"):
                 fact_lines.append(tools_mod.format_log_sets_fact(result))
@@ -195,7 +195,7 @@ def handle(db, user, text, button_id=None):
         # código, sem outra chamada à LLM (o caso mais comum do treino, e o mais repetido)
         if logged_results and len(logged_results) == len(function_calls):
             final_text = _fix_whatsapp_bold(_compose(tools_mod.log_sets_reaction(logged_results[-1]), ""))
-            logger.info("agent.session final_text(sem 2ª chamada) user=%s text=%r", user.phone_number, final_text)
+            logger.info("agent.session final_text(sem 2ª chamada) user=%s text=%r", user.id, final_text)
             return TextReply(final_text), next_state
 
         if next_state == "idle":
@@ -207,7 +207,7 @@ def handle(db, user, text, button_id=None):
                 ),
             )
             final_text = _fix_whatsapp_bold(_compose((closing.text or ""), "🎉 Treino finalizado!"))
-            logger.info("agent.session final_text(closing) user=%s text=%r", user.phone_number, final_text)
+            logger.info("agent.session final_text(closing) user=%s text=%r", user.id, final_text)
             return TextReply(final_text), next_state
 
     return TextReply("🤔 Tive dificuldade pra processar isso, pode tentar de novo?"), next_state

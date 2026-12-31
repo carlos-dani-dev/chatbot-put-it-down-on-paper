@@ -120,7 +120,7 @@ def request_pro_charge(db: Any, user: User) -> ChargeRequest:
             ),
         )
     except Exception:
-        logger.exception("billing: falha ao criar Pix no Mercado Pago user=%s", user.phone_number)
+        logger.exception("billing: falha ao criar Pix no Mercado Pago user=%s", user.id)
         return ChargeRequest(status="unavailable")
 
     charge = PixCharge(
@@ -136,7 +136,7 @@ def request_pro_charge(db: Any, user: User) -> ChargeRequest:
     )
     db.add(charge)
     db.flush()
-    logger.info("billing: Pix criado user=%s payment_id=%s", user.phone_number, payment.id)
+    logger.info("billing: Pix criado user=%s payment_id=%s", user.id, payment.id)
     return ChargeRequest(status="created", charge=charge)
 
 
@@ -392,7 +392,7 @@ def daily_limit_intercept(db: Any, user: User) -> tuple[TextReply | None, str] |
     if _warned_today(db, user):
         return None, user.state
 
-    logger.info("billing: limite diário atingido user=%s pro=%s", user.phone_number, is_pro)
+    logger.info("billing: limite diário atingido user=%s pro=%s", user.id, is_pro)
     if is_pro:
         text = (f"{_LIMIT_WARNING_PREFIX} {PRO_DAILY_MESSAGES} mensagens de hoje, o limite de uso justo do *Pro*. "
                 "À meia-noite libera de novo. 💪")

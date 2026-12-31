@@ -21,8 +21,10 @@ from agent import llm_usage
 from agent.agents import session as session_agent
 from agent.context.session import build_context
 from agent.models import LlmCall
+from agent.observability import pseudonym
 
 PHONE = "5586999990000"
+NO_LOG = pseudonym(PHONE)  # o log do servidor não guarda o telefone, só o pseudônimo
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +74,7 @@ def test_chamada_do_gemini_e_logada_com_os_tokens(caplog):
     llm_usage.record_gemini("session", gemini_response(prompt=1193, output=11, total=1204))
 
     [call] = linhas(caplog, "call")
-    assert call == {"call": "session", "user": PHONE, "model": "gemini-flash-lite-latest",
+    assert call == {"call": "session", "user": NO_LOG, "model": "gemini-flash-lite-latest",
                     "prompt": "1193", "output": "11", "total": "1204"}
 
 
@@ -122,7 +124,7 @@ def test_total_da_mensagem_soma_todas_as_chamadas(caplog):
     llm_usage.end_turn()
 
     assert total_da_mensagem(caplog) == {"calls": 3, "prompt": 2500, "output": 90, "total": 2590}
-    assert linhas(caplog, "TURN")[0]["user"] == PHONE
+    assert linhas(caplog, "TURN")[0]["user"] == NO_LOG
 
 
 def test_mensagem_sem_chamadas_nao_gera_total(caplog):
@@ -176,7 +178,7 @@ def test_mensagens_simultaneas_nao_misturam_os_totais(caplog):
     beto.run(llm_usage.end_turn)
 
     totais = {t["user"]: (int(t["calls"]), int(t["total"])) for t in linhas(caplog, "TURN")}
-    assert totais == {"5586111110000": (2, 330), "5586222220000": (1, 5050)}
+    assert totais == {pseudonym("5586111110000"): (2, 330), pseudonym("5586222220000"): (1, 5050)}
 
 
 # ---------------------------------------------------------------- de ponta a ponta, com o agente

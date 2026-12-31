@@ -76,7 +76,7 @@ def handle(db, user, text, button_id=None):
 
         fc = function_calls[0]
         args = dict(fc.args or {})
-        logger.info("agent.session_setup tool_call user=%s name=%s args=%s", user.phone_number, fc.name, args)
+        logger.info("agent.session_setup tool_call user=%s name=%s args=%s", user.id, fc.name, args)
 
         if fc.name == "go_back":
             return enter_idle(db, user)
@@ -94,7 +94,7 @@ def handle(db, user, text, button_id=None):
             except (TypeError, ValueError, AttributeError) as exc:
                 result = {"ok": False, "error": f"Argumentos inválidos para {fc.name}: {exc}"}
 
-        logger.info("agent.session_setup tool_result user=%s name=%s result=%s", user.phone_number, fc.name, result)
+        logger.info("agent.session_setup tool_result user=%s name=%s result=%s", user.id, fc.name, result)
 
         if result.get("ok") and result.get("next_state") == "session":
             plan_name = result.get("plan_name")

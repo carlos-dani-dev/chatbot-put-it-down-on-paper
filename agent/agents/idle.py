@@ -83,27 +83,27 @@ def handle(db, user, text, button_id=None):
 
         fc = function_calls[0]
         args = dict(fc.args or {})
-        logger.info("agent.idle tool_call user=%s name=%s args=%s", user.phone_number, fc.name, args)
+        logger.info("agent.idle tool_call user=%s name=%s args=%s", user.id, fc.name, args)
 
         if fc.name == "start_planning":
             if ctx.limits.plans_full:
-                logger.info("agent.idle limite de planos user=%s", user.phone_number)
+                logger.info("agent.idle limite de planos user=%s", user.id)
                 return TextReply(billing.plans_full_message([p.name for p in ctx.plans])), "idle"
             return enter_planning(db, user)
         if fc.name == "start_session":
             return enter_session_setup(db, user)
         if fc.name == "manage_plans":
-            logger.info("agent.idle tool_call user=%s name=%s args={}", user.phone_number, fc.name)
+            logger.info("agent.idle tool_call user=%s name=%s args={}", user.id, fc.name)
             user.state_data = {}
             return planning_agent.handle(db, user, text)
         if fc.name == "assinar_pro":
             result = tools_mod.assinar_pro(db, user, ctx)
-            logger.info("agent.idle tool_result user=%s name=%s result=%s", user.phone_number, fc.name,
+            logger.info("agent.idle tool_result user=%s name=%s result=%s", user.id, fc.name,
                         {k: v for k, v in result.items() if k != "qr_code"})
             return billing.pro_charge_reply(result), "idle"
         if fc.name == "mostrar_resultados":
             result = tools_mod.mostrar_resultados(db, user, ctx)
-            logger.info("agent.idle tool_result user=%s name=%s result=%s", user.phone_number, fc.name, result)
+            logger.info("agent.idle tool_result user=%s name=%s result=%s", user.id, fc.name, result)
             if result.get("ok"):
                 return CtaUrlReply(
                     "📊 Toque no botão abaixo pra ver seus resultados completos.",
@@ -125,7 +125,7 @@ def handle(db, user, text, button_id=None):
             except (TypeError, ValueError, AttributeError) as exc:
                 result = {"ok": False, "error": f"Argumentos inválidos para {fc.name}: {exc}"}
 
-        logger.info("agent.idle tool_result user=%s name=%s result=%s", user.phone_number, fc.name, result)
+        logger.info("agent.idle tool_result user=%s name=%s result=%s", user.id, fc.name, result)
 
         response_parts = [types.Part(function_response=types.FunctionResponse(name=fc.name, response=result))]
         contents.append(types.Content(role="user", parts=response_parts))
