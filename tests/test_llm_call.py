@@ -49,13 +49,29 @@ def test_timeout_e_falha_de_conexao_tambem_contam_como_passageiros(gemini, excec
     assert fake.models_used() == [P, P, F]
 
 
-@pytest.mark.parametrize("erro", [400, 401, 403])
-def test_erro_que_tentar_de_novo_nao_resolve_sobe_na_hora(gemini, erro):
-    """400 (pedido inválido) ou chave errada: é bug ou configuração, não instabilidade."""
+@pytest.mark.parametrize("erro", [400, 401])
+def test_erro_do_pedido_sobe_na_hora(gemini, erro):
+    """400 (pedido inválido): é bug do pedido, que o reserva também recusaria."""
     fake = gemini.script(gemini.error(erro), gemini.text("nunca chega aqui"))
     with pytest.raises(errors.ClientError):
         chamar(fake)
     assert fake.models_used() == [P]
+
+
+@pytest.mark.parametrize("erro", [403, 404])
+def test_modelo_recusado_vai_direto_pro_reserva_sem_insistir(gemini, erro):
+    """403 (sem permissão) ou 404 (modelo inexistente ou descontinuado): o problema é o modelo
+    principal, não o pedido — o reserva responde, e tentar o principal de novo não adiantaria."""
+    fake = gemini.script(gemini.error(erro, "model not found"), gemini.text("do reserva"))
+    assert chamar(fake).text == "do reserva"
+    assert fake.models_used() == [P, F]
+
+
+def test_principal_e_reserva_recusados(gemini):
+    fake = gemini.script(gemini.error(404), gemini.error(403))
+    with pytest.raises(llm_call.LLMUnavailable):
+        chamar(fake)
+    assert fake.models_used() == [P, F]
 
 
 def test_principal_e_reserva_fora_do_ar(gemini):
@@ -132,6 +148,18 @@ def test_principal_falhando_seguido_fica_um_tempo_fora(gemini, relogio):
     chamar(fake)  # disjuntor aberto: vai direto pro reserva, sem tentar o principal
 
     assert fake.models_used() == [P, P, F, P, P, F, F]
+
+
+def test_modelo_principal_recusado_seguido_tambem_abre_o_disjuntor(gemini, relogio):
+    """Um LLM_MODEL descontinuado não faz cada mensagem pagar uma chamada recusada antes do reserva."""
+    fake = gemini.script(*[r for _ in range(llm_call.BREAKER_THRESHOLD)
+                           for r in (gemini.error(404), gemini.text("reserva"))], gemini.text("direto"))
+    for _ in range(llm_call.BREAKER_THRESHOLD):
+        chamar(fake)
+        llm_call.start_message()
+    chamar(fake)  # disjuntor aberto: nem tenta o principal
+
+    assert fake.models_used() == [P, F] * llm_call.BREAKER_THRESHOLD + [F]
 
 
 def test_depois_do_intervalo_o_principal_volta(gemini, relogio):

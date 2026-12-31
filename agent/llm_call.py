@@ -7,9 +7,12 @@ Sequência de uma chamada:
   1. modelo principal; se der erro temporário (5xx, 429, timeout, conexão), tenta de novo;
   2. se falhar de novo, vai pro modelo reserva, com as mesmas tentativas;
   3. se o reserva também falhar, levanta LLMUnavailable (o app.py responde uma mensagem fixa).
-Erro que tentar de novo não resolve (400, chave inválida) sobe na hora: seria bug, não instabilidade.
-Na OpenAI, esse tipo de erro (chave, modelo ou pedido recusado) pula direto pro reserva: é o modelo
-novo que está mal configurado, e o reserva do Gemini segue respondendo enquanto isso é corrigido.
+Erro que tentar de novo não resolve não ganha nova tentativa no mesmo modelo:
+- modelo recusado — 403 (sem permissão) ou 404 (modelo inexistente ou descontinuado) no Gemini, ou
+  qualquer recusa da OpenAI (chave, modelo, pedido) — pula direto pro reserva: é aquele modelo que
+  está mal configurado, e o reserva segue respondendo enquanto isso é corrigido;
+- os demais erros do Gemini (ex.: 400, pedido inválido) sobem na hora: seriam bug do pedido, que o
+  reserva também recusaria.
 Modelo da OpenAI sem OPENAI_API_KEY, ou chamada com áudio (transcrição), também vai direto pro reserva.
 
 Duas memórias:
@@ -113,6 +116,17 @@ def _transient(exc: Exception) -> bool:
     return isinstance(exc, (httpx.TimeoutException, httpx.TransportError, TimeoutError, ConnectionError))
 
 
+# no Gemini, erros que dizem respeito ao modelo, e não ao pedido: o reserva pode responder
+_GEMINI_MODEL_REJECTED = (403, 404)
+
+
+def _model_rejected(exc: Exception, openai: bool) -> bool:
+    """Erro não passageiro que deve pular pro próximo modelo (em vez de subir)."""
+    if openai:
+        return True
+    return isinstance(exc, errors.ClientError) and exc.code in _GEMINI_MODEL_REJECTED
+
+
 def generate(client, *, contents, config, label: str):
     """generate_content com as tentativas e o reserva. Grava o consumo (llm_calls) com o modelo que respondeu."""
     use_primary = not _message_on_fallback.get() and _primary_available()
@@ -133,9 +147,9 @@ def generate(client, *, contents, config, label: str):
                     response = client.models.generate_content(model=model, contents=contents, config=config)
             except Exception as exc:
                 if not _transient(exc):
-                    if not openai:
+                    if not _model_rejected(exc, openai):
                         raise
-                    # chave, modelo ou pedido recusado pela OpenAI: tentar de novo não resolve, o reserva sim
+                    # modelo recusado (ver _model_rejected): tentar de novo não resolve, o reserva sim
                     logger.error("llm %s: %s recusou o pedido, indo pro próximo modelo: %s", label, model, exc)
                     last_error = exc
                     if model == PRIMARY_MODEL:
