@@ -89,7 +89,9 @@ def handle(db, user, text, button_id=None):
         else:
             try:
                 result = impl(db, user, ctx, **args)
-            except TypeError as exc:
+            # argumento fora do formato (ex.: carga "80kg", série que não é objeto): o erro
+            # volta pra LLM corrigir, em vez de derrubar a mensagem inteira
+            except (TypeError, ValueError, AttributeError) as exc:
                 result = {"ok": False, "error": f"Argumentos inválidos para {fc.name}: {exc}"}
 
         logger.info("agent.session_setup tool_result user=%s name=%s result=%s", user.phone_number, fc.name, result)

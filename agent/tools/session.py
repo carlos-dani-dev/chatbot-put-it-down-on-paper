@@ -75,14 +75,16 @@ def log_sets(
         reps = raw.get("reps")
         rest = raw.get("rest_seconds")
 
-        if weight is None or not (0 <= float(weight) <= 500):
+        if weight is not None:
+            weight = float(str(weight).replace(",", "."))  # "80,5": vírgula decimal, como se escreve no Brasil
+        if weight is None or not (0 <= weight <= 500):
             return {"ok": False, "error": f"Série {i}: carga inválida (precisa estar entre 0 e 500kg)."}
         if reps is None or not (1 <= int(reps) <= 100):
             return {"ok": False, "error": f"Série {i}: repetições inválidas (precisa estar entre 1 e 100)."}
         if rest is not None and not (0 <= int(rest) <= 3600):
             rest = None
 
-        validated.append((float(weight), int(reps), int(rest) if rest is not None else None))
+        validated.append((weight, int(reps), int(rest) if rest is not None else None))
 
     first, last = session_repo.log_sets(db, ws, exercise.id, plan_exercise_id, validated, raw_text="(agent tool call)")
     done = session_repo.count_sets(db, ws.id, exercise.id)
